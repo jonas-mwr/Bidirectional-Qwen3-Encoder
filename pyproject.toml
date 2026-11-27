@@ -1,0 +1,60 @@
+[project]
+name = "bidirectional-qwen3-encoder"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "jonas-mwr", email = "werner-jonas@outlook.com" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "accelerate>=1.16.0",
+    "datasets>=5.2.0",
+    "seaborn>=0.13.2",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.15.0",
+    "torch-optimi>=0.3.3",
+    "transformers>=5.24.1",
+]
+
+[dependency-groups]
+cli = [
+    "typer>=0.29.2",
+]
+dev = [
+    "docformatter>=1.7.8",
+    "mypy>=2.4.1",
+    "ruff>=0.17.6",
+    "taskipy>=1.14.1",
+]
+
+[project.scripts]
+bidirectional-qwen3-encoder = "bidirectional_qwen3_encoder.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+no-build-isolation-package = ["flash-attn"]
+
+[tool.ruff.lint]
+extend-select = ["W505", "D", "ANN"]
+extend-ignore = ["D105", "D107"]
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 72
+max-line-length = 79
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.docformatter]
+wrap-summaries = 72
+wrap-descriptions = 72
+recursive = true
+
+[tool.taskipy.tasks]
+check = "ruff check . && ruff format --check ."
+fix = "ruff check --fix . && ruff format ."
+unittest = "python -m unittest discover -s tests -v"
