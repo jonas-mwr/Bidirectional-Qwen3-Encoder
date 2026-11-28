@@ -10,13 +10,13 @@ Examples:
     Convert an MNTP output into a SentenceTransformer::
 
         from bidirectional_qwen3_encoder.utils import (
-            SentenceTransformerConverter,
+            sentence_transformer,
         )
         from bidirectional_qwen3_encoder.utils.types import (
             AttentionImplementations,
         )
 
-        converter = SentenceTransformerConverter(
+        converter = sentence_transformer.SentenceTransformerConverter(
             name="qwen3-0.6b-st",
             model_id="models/qwen3-0.6b-mntp",
             attn_implementation=AttentionImplementations.SDPA,
