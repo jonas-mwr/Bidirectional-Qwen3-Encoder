@@ -1,3 +1,5 @@
+"""Converts training configurations into JSON-serializable values."""
+
 from dataclasses import asdict, is_dataclass
 from enum import Enum
 from pathlib import Path
