@@ -57,4 +57,4 @@ recursive = true
 [tool.taskipy.tasks]
 check = "ruff check . && ruff format --check ."
 fix = "ruff check --fix . && ruff format ."
-unittest = "python -m unittest discover -s tests -v"
+unittest = "python -m unittest discover -s tests -t . -v"
