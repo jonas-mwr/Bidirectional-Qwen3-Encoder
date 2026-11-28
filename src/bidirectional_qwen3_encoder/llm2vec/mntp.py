@@ -261,7 +261,6 @@ class MNTP:
         )
         self._training_args.output_dir = str(self._out_dir)
         self._dtype = dtype
-        self._training_logger = TrainingLogger(log_path=self._out_dir)
 
     def _tokenize(
         self, batch: dict[str, list[str]], tokenizer: PreTrainedTokenizerBase
@@ -397,7 +396,8 @@ class MNTP:
 
         trainer.train()
 
-        self._training_logger(trainer.state.log_history)
+        training_logger = TrainingLogger(log_path=self._out_dir)
+        training_logger(trainer.state.log_history)
 
         model.model.save_pretrained(f"{self._out_dir}")
         tokenizer.save_pretrained(f"{self._out_dir}")
@@ -411,7 +411,6 @@ class MNTP:
         return {
             name.lstrip("_"): _to_serializable(value)
             for name, value in vars(self).items()
-            if name != "_training_logger"
         }
 
     def to_json(self, path: Path | None = None, indent: int = 2) -> str:
