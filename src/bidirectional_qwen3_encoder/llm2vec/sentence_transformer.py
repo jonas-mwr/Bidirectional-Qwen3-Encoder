@@ -121,6 +121,13 @@ class SentenceTransformerConverter:
                 "attn_implementation": self.attention,
             },
             max_seq_length=self.seq_length,
+            modality_config={
+                "text": {
+                    "method": "forward",
+                    "method_output_name": "last_hidden_state",
+                }
+            },
+            module_output_name="token_embeddings",
         )
         if not isinstance(transformer.auto_model, BidirectionalQwen3Model):
             raise TypeError(
