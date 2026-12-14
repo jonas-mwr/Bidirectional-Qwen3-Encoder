@@ -6,47 +6,69 @@ yields two different views of it. Other sentences in the batch serve
 as negatives in a contrastive loss
 (``CachedMultipleNegativesRankingLoss``).
 
-``SimCSE`` loads a SentenceTransformer, e.g. the output of
-``SentenceTransformerConverter``, builds anchor-positive pairs from a
-text dataset, trains with the ``SentenceTransformerTrainer`` and saves
-the trained model.
+``SimCSE`` takes a SentenceTransformer, e.g. the output of
+``SentenceTransformerConverter`` loaded with attention dropout, turns
+training and (optional) evaluation datasets with a ``"text"`` column
+into anchor-positive pairs, trains with the
+``SentenceTransformerTrainer`` and, if ``out_dir`` is set, saves the
+model and training log there.
 
-Embedding quality is tracked with an
-``EmbeddingSimilarityEvaluator`` on an STS dataset (STS-B by default).
+Embedding quality can be tracked with an
+``EmbeddingSimilarityEvaluator`` on an STS dataset. Name it
+``STS_EVALUATOR_NAME`` so that its score shows up in the training log.
 
 Examples:
     Train a converted SentenceTransformer with SimCSE::
 
+        from pathlib import Path
+
+        from datasets import load_dataset
         from sentence_transformers import (
+            SentenceTransformer,
             SentenceTransformerTrainingArguments,
         )
-
-        from bidirectional_qwen3_encoder.llm2vec.settings import (
-            SimCSELossConfig,
-            TextDatasetConfig,
+        from sentence_transformers.sentence_transformer import (
+            evaluation,
+            losses,
         )
-        from bidirectional_qwen3_encoder.llm2vec.sim_cse import SimCSE
+
+        from bidirectional_qwen3_encoder.llm2vec import (
+            STS_EVALUATOR_NAME,
+            SimCSE,
+        )
+
+        model = SentenceTransformer(
+            "models/ST-MNTP-Qwen3-0.6B",
+            trust_remote_code=True,
+            config_kwargs={"attention_dropout": 0.3},
+        )
+        ds = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1")
+        sts = load_dataset(
+            "sentence-transformers/stsb", split="validation"
+        )
 
         simcse = SimCSE(
-            name="qwen3-0.6b-simcse",
-            model_id="models/qwen3-0.6b-st",
-            loss_config=SimCSELossConfig(),
-            dataset_config=TextDatasetConfig(
-                dataset_id="Salesforce/wikitext",
-                dataset_config_name="wikitext-103-raw-v1",
+            model=model,
+            loss=losses.CachedMultipleNegativesRankingLoss(model),
+            training_args=SentenceTransformerTrainingArguments(
+                max_steps=1000
             ),
-            training_args=SentenceTransformerTrainingArguments(),
+            training_data=ds["train"],
+            eval_data=ds["validation"],
+            evaluator=evaluation.EmbeddingSimilarityEvaluator(
+                sts["sentence1"],
+                sts["sentence2"],
+                sts["score"],
+                name=STS_EVALUATOR_NAME,
+            ),
+            out_dir=Path("models/SimCSE-Qwen3-0.6B"),
         )
-        simcse.train()  # saves to ./models/qwen3-0.6b-simcse
+        simcse.train()
 """
 
-import json
-from dataclasses import asdict
 from pathlib import Path
-from typing import Any
 
-import torch
-from datasets import DatasetDict, load_dataset
+from datasets import Dataset
 from sentence_transformers import (
     SentenceTransformer,
     SentenceTransformerTrainer,
@@ -60,162 +82,83 @@ from sentence_transformers.sentence_transformer.losses import (
 )
 from transformers.trainer_callback import PrinterCallback, ProgressCallback
 
-from bidirectional_qwen3_encoder.llm2vec.settings import (
-    SimCSELossConfig,
-    STSEvalConfig,
-    TextDatasetConfig,
-)
 from bidirectional_qwen3_encoder.utils.callbacks import QuietProgressCallback
-from bidirectional_qwen3_encoder.utils.serialize import _to_serializable
 from bidirectional_qwen3_encoder.utils.training_logger import (
     STSTrainingRecord,
     TrainingLogger,
     TrainingRecord,
 )
-from bidirectional_qwen3_encoder.utils.types import AttentionImplementations
 
-_DEFAULT_STS_EVAL_CONFIG = STSEvalConfig()
-_STS_EVALUATOR_NAME = "sts"
+STS_EVALUATOR_NAME = "sts"
 
 
 class SimCSE:
-    """Unsupervised SimCSE training of a SentenceTransformer.
-
-    ``model_id`` must point to a SentenceTransformer, e.g. the output of
-    ``SentenceTransformerConverter``.
-    """
+    """Unsupervised SimCSE trainer."""
 
     def __init__(
         self,
-        name: str,
-        model_id: str,
-        loss_config: SimCSELossConfig,
-        dataset_config: TextDatasetConfig,
+        model: SentenceTransformer,
+        loss: CachedMultipleNegativesRankingLoss,
         training_args: SentenceTransformerTrainingArguments,
-        sts_eval_config: STSEvalConfig | None = _DEFAULT_STS_EVAL_CONFIG,
+        training_data: Dataset,
+        eval_data: Dataset | None = None,
+        evaluator: EmbeddingSimilarityEvaluator | None = None,
         min_text_length: int = 32,
-        attn_implementation: AttentionImplementations | None = None,
-        max_seq_length: int | None = None,
-        attention_dropout: float = 0.3,
         out_dir: Path | None = None,
-        dtype: torch.dtype = torch.bfloat16,
     ) -> None:
-        self._name = name
-        self._model_id = model_id
-        self._attn_implementation = attn_implementation
-        self._max_seq_length = max_seq_length
-        self._attention_dropout = attention_dropout
-        self._training_args = training_args
-        self._training_args.run_name = self._name
-        self._loss_config = loss_config
-        self._dataset_config = dataset_config
-        self._sts_eval_config = sts_eval_config
-        self._min_text_length = min_text_length
-        self._out_dir = (
-            out_dir if out_dir else Path.joinpath(Path.cwd(), "models", f"{self._name}")
-        )
-        self._training_args.output_dir = str(self._out_dir)
-        self._dtype = dtype
+        self.model = model
+        self.loss = loss
+        self.training_args = training_args
+        self.training_data = training_data
+        self.eval_data = eval_data
+        self.evaluator = evaluator
+        self.min_text_length = min_text_length
+        self.out_dir = out_dir
+        if self.out_dir is not None:
+            self.training_args.output_dir = str(self.out_dir)
 
-    def _load_dataset(self) -> DatasetDict:
-        """Loads a text dataset as anchor-positive pairs.
+    def _prepare_dataset(self, dataset: Dataset) -> Dataset:
+        """Turns a text dataset into anchor-positive pairs.
 
-        Drops texts shorter than ``min_text_length`` characters, such
-        as empty lines and headings. Every text becomes its own
-        positive.
+        Drops texts shorter than ``min_text_length`` characters after
+        stripping, such as empty lines and headings. Every text becomes
+        its own positive.
+
+        Args:
+            dataset: Dataset with a ``"text"`` column
 
         Returns:
-            DatasetDict: Dataset with "anchor" and "positive" columns
-
-        Raises:
-            KeyError: If a configured split is missing from the dataset
+            Dataset: Stripped texts in ``"anchor"`` and ``"positive"``
         """
-        ds = load_dataset(
-            self._dataset_config.dataset_id,
-            name=self._dataset_config.dataset_config_name,
-        )
-
-        required = [self._dataset_config.train_key]
-        if self._dataset_config.eval_key:
-            required.append(self._dataset_config.eval_key)
-        for split in required:
-            if split not in ds:
-                raise KeyError(
-                    f"Split {split!r} not in dataset. Available: {list(ds)}."
-                )
-
-        column = self._dataset_config.sentences_column
-        ds = ds.filter(
+        ds = dataset.filter(
             lambda batch: [
-                len(text.strip()) >= self._min_text_length for text in batch[column]
+                len(text.strip()) >= self.min_text_length for text in batch["text"]
             ],
             batched=True,
         )
-        ds = ds.map(
+
+        return ds.map(
             lambda batch: {
-                "anchor": [text.strip() for text in batch[column]],
-                "positive": [text.strip() for text in batch[column]],
+                "anchor": [text.strip() for text in batch["text"]],
+                "positive": [text.strip() for text in batch["text"]],
             },
             batched=True,
-            remove_columns=next(iter(ds.column_names.values())),
-        )
-
-        return ds
-
-    def _build_evaluator(self) -> EmbeddingSimilarityEvaluator | None:
-        """Builds an STS evaluator from ``sts_eval_config``.
-
-        Returns:
-            EmbeddingSimilarityEvaluator | None: Evaluator, or None if
-                STS evaluation is disabled
-        """
-        config = self._sts_eval_config
-        if config is None:
-            return None
-
-        sts = load_dataset(
-            config.dataset_id,
-            name=config.dataset_config_name,
-            split=config.split,
-        )
-
-        return EmbeddingSimilarityEvaluator(
-            sentences1=sts[config.sentence1_column],
-            sentences2=sts[config.sentence2_column],
-            scores=sts[config.score_column],
-            batch_size=self._training_args.per_device_eval_batch_size,
-            name=_STS_EVALUATOR_NAME,
+            remove_columns=ds.column_names,
         )
 
     def train(self) -> None:
-        """Train a ``BidirectionalQwen3Model`` model with SimCSE."""
-        model_kwargs: dict = {"dtype": self._dtype}
-        if self._attn_implementation is not None:
-            model_kwargs["attn_implementation"] = self._attn_implementation.value
-        model = SentenceTransformer(
-            self._model_id,
-            trust_remote_code=True,
-            model_kwargs=model_kwargs,
-            config_kwargs={"attention_dropout": self._attention_dropout},
-        )
-        if self._max_seq_length is not None:
-            model.max_seq_length = self._max_seq_length
-
-        ds = self._load_dataset()
-
+        """Trains a SentenceTransformer with SimCSE."""
         trainer = SentenceTransformerTrainer(
-            model=model,
-            args=self._training_args,
-            train_dataset=ds[self._dataset_config.train_key],
+            model=self.model,
+            args=self.training_args,
+            train_dataset=self._prepare_dataset(self.training_data),
             eval_dataset=(
-                ds[self._dataset_config.eval_key]
-                if self._dataset_config.eval_key
+                self._prepare_dataset(self.eval_data)
+                if self.eval_data is not None
                 else None
             ),
-            loss=CachedMultipleNegativesRankingLoss(
-                model=model, **asdict(self._loss_config)
-            ),
-            evaluator=self._build_evaluator(),
+            loss=self.loss,
+            evaluator=self.evaluator,
         )
 
         trainer.remove_callback(ProgressCallback)
@@ -224,37 +167,12 @@ class SimCSE:
 
         trainer.train()
 
-        record_cls = (
-            STSTrainingRecord if self._sts_eval_config is not None else TrainingRecord
-        )
-        training_logger = TrainingLogger(log_path=self._out_dir, record_cls=record_cls)
-        training_logger(trainer.state.log_history)
-
-        trainer.save_model(str(self._out_dir))
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize the trainer config to a dict.
-
-        Returns:
-            dict[str, Any]: Serialized config dict
-        """
-        return {
-            name.lstrip("_"): _to_serializable(value)
-            for name, value in vars(self).items()
-        }
-
-    def to_json(self, path: Path | None = None, indent: int = 2) -> str:
-        """Serialize the trainer config to json.
-
-        Args:
-            path (Path | None, optional): Save path. Defaults to None.
-            indent (int, optional): JSON indentation. Defaults to 2.
-
-        Returns:
-            str: JSON string
-        """
-        text = json.dumps(self.to_dict(), indent=indent)
-        if path is not None:
-            path.write_text(text)
-
-        return text
+        if self.out_dir:
+            trainer.save_model(str(self.out_dir))
+            record_cls = (
+                STSTrainingRecord if self.evaluator is not None else TrainingRecord
+            )
+            training_logger = TrainingLogger(
+                log_path=self.out_dir, record_cls=record_cls
+            )
+            training_logger(trainer.state.log_history)

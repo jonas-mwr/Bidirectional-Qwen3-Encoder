@@ -3,13 +3,9 @@
 import unittest
 from unittest import mock
 
-from datasets import Dataset, DatasetDict
+from datasets import Dataset
 from sentence_transformers import SentenceTransformerTrainingArguments
 
-from bidirectional_qwen3_encoder.llm2vec.settings import (
-    SimCSELossConfig,
-    TextDatasetConfig,
-)
 from bidirectional_qwen3_encoder.llm2vec.sim_cse import SimCSE
 
 LONG_TEXT = "a sentence that is clearly longer than the minimum length"
@@ -19,30 +15,23 @@ TEXTS = ["", "  short  ", f"  {LONG_TEXT}  "]
 class TestSimCSE(unittest.TestCase):
     """Anchor-positive pairs built by ``SimCSE``."""
 
-    def test_load_dataset_builds_pairs(self) -> None:
+    def test_prepare_dataset_builds_pairs(self) -> None:
         """Short texts are dropped; each text is its own positive."""
-        split = Dataset.from_dict({"text": TEXTS})
-        raw = DatasetDict({"train": split, "validation": split})
         simcse = SimCSE(
-            name="test",
-            model_id="unused",
-            loss_config=SimCSELossConfig(),
-            dataset_config=TextDatasetConfig(dataset_id="unused"),
+            model=mock.Mock(),
+            loss=mock.Mock(),
             training_args=SentenceTransformerTrainingArguments(report_to="none"),
+            training_data=Dataset.from_dict({"text": []}),
             min_text_length=32,
         )
 
-        with mock.patch(
-            "bidirectional_qwen3_encoder.llm2vec.sim_cse.load_dataset",
-            return_value=raw,
-        ):
-            ds = simcse._load_dataset()
+        ds = simcse._prepare_dataset(
+            Dataset.from_dict({"text": TEXTS, "id": [0, 1, 2]})
+        )
 
-        for name in ("train", "validation"):
-            with self.subTest(split=name):
-                self.assertEqual(ds[name].column_names, ["anchor", "positive"])
-                self.assertEqual(ds[name]["anchor"], [LONG_TEXT])
-                self.assertEqual(ds[name]["positive"], [LONG_TEXT])
+        self.assertEqual(ds.column_names, ["anchor", "positive"])
+        self.assertEqual(ds["anchor"], [LONG_TEXT])
+        self.assertEqual(ds["positive"], [LONG_TEXT])
 
 
 if __name__ == "__main__":

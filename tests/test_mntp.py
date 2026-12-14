@@ -7,7 +7,6 @@ from datasets import Dataset
 from transformers import PreTrainedTokenizerBase, TrainingArguments
 
 from bidirectional_qwen3_encoder.llm2vec.mntp import MNTP, MNTPCollator
-from bidirectional_qwen3_encoder.llm2vec.settings import MNTPConfig
 from tests.fixtures import load_tokenizer
 
 MASK_TOKEN = "_"
@@ -156,7 +155,6 @@ class TestMNTP(unittest.TestCase):
             seq_length=4,
             training_args=TrainingArguments(report_to="none"),
             training_data=Dataset.from_dict({"text": []}),
-            mntp_config=MNTPConfig(),
         )
 
     def test_prepare_dataset_drops_other_columns(self) -> None:

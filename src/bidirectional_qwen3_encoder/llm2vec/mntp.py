@@ -259,7 +259,8 @@ class MNTP:
         self.training_data = training_data
         self.eval_data = eval_data
         self.out_dir = out_dir
-        self.training_args.output_dir = str(self.out_dir)
+        if self.out_dir is not None:
+            self.training_args.output_dir = str(self.out_dir)
 
     def _tokenize(
         self, batch: dict[str, list[str]], tokenizer: PreTrainedTokenizerBase

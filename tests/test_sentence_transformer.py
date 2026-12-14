@@ -36,7 +36,6 @@ class TestSentenceTransformerConverter(unittest.TestCase):
         cls.out_dir = tmp / "st"
 
         SentenceTransformerConverter(
-            name="test",
             model_id=str(checkpoint),
             attention=AttentionImplementations.EAGER,
             seq_length=MAX_SEQ_LENGTH,
