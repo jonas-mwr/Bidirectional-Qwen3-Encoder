@@ -18,9 +18,6 @@ dependencies = [
 ]
 
 [dependency-groups]
-cli = [
-    "typer>=0.29.2",
-]
 dev = [
     "docformatter>=1.7.8",
     "mypy>=2.4.1",
@@ -28,8 +25,8 @@ dev = [
     "taskipy>=1.14.1",
 ]
 
-[project.scripts]
-bidirectional-qwen3-encoder = "bidirectional_qwen3_encoder.cli:app"
+[project.optional-dependencies]
+flash-attn = ["flash-attn", "packaging" , "ninja", "setuptools"]
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
