@@ -3,14 +3,11 @@
 import unittest
 
 import torch
+from datasets import Dataset
 from transformers import PreTrainedTokenizerBase, TrainingArguments
 
 from bidirectional_qwen3_encoder.llm2vec.mntp import MNTP, MNTPCollator
-from bidirectional_qwen3_encoder.llm2vec.settings import (
-    MNTPConfig,
-    TextDatasetConfig,
-)
-from bidirectional_qwen3_encoder.utils.types import AttentionImplementations
+from bidirectional_qwen3_encoder.llm2vec.settings import MNTPConfig
 from tests.fixtures import load_tokenizer
 
 MASK_TOKEN = "_"
@@ -151,16 +148,29 @@ class TestMNTP(unittest.TestCase):
     def setUpClass(cls) -> None:
         """Build an ``MNTP`` trainer without loading a model."""
         super().setUpClass()
-        cls.tokenizer = load_tokenizer()
+        cls.tokenizer = load_mntp_tokenizer("right")
         cls.mntp = MNTP(
-            name="test",
-            model_id="unused",
-            attn_implementation=AttentionImplementations.EAGER,
-            max_seq_length=4,
-            dataset_config=TextDatasetConfig(dataset_id="unused"),
+            model=None,  # type: ignore[arg-type]
+            tokenizer=cls.tokenizer,
+            collator=MNTPCollator(cls.tokenizer),
+            seq_length=4,
             training_args=TrainingArguments(report_to="none"),
+            training_data=Dataset.from_dict({"text": []}),
             mntp_config=MNTPConfig(),
         )
+
+    def test_prepare_dataset_drops_other_columns(self) -> None:
+        """Only packed ``input_ids`` and ``attention_mask`` remain."""
+        dataset = Dataset.from_dict(
+            {"text": ["first document", "second one is longer"], "id": [0, 1]}
+        )
+
+        packed = self.mntp._prepare_dataset(dataset)
+
+        self.assertEqual(set(packed.column_names), {"input_ids", "attention_mask"})
+        self.assertGreater(len(packed), 0)
+        for ids in packed["input_ids"]:
+            self.assertEqual(len(ids), 4)
 
     def test_tokenize_appends_eos(self) -> None:
         """Every document is terminated with the EOS token."""

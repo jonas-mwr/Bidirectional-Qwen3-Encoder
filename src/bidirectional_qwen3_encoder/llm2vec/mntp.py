@@ -7,49 +7,59 @@ token at position ``i`` is predicted from the output at position
 ``i - 1``.
 
 ``MNTPCollator`` pads batches, selects tokens for prediction and
-corrupts them with the mask token or random tokens.
+corrupts them with the mask token or random tokens. The tokenizer needs
+a mask token and a padding token.
 
-``MNTP`` loads a Qwen3 checkpoint as ``BidirectionalQwen3ModelForMNTP``,
-packs a text dataset into fixed-length chunks, trains with the HF
-``Trainer`` and saves the encoder backbone and tokenizer.
+``MNTP`` takes a ``BidirectionalQwen3ModelForMNTP``, packs training and
+(optional) evaluation datasets with a ``"text"`` column into
+fixed-length chunks, trains with the HF ``Trainer`` and, if ``out_dir``
+is set, saves the encoder backbone, tokenizer and training log there.
 
 Examples:
     Train an encoder backbone with MNTP::
 
-        from bidirectional_qwen3_encoder.llm2vec.mntp import MNTP
-        from bidirectional_qwen3_encoder.llm2vec.settings import (
-            MNTPConfig,
-            MNTPTrainingArguments,
-            TextDatasetConfig,
+        from pathlib import Path
+
+        from datasets import load_dataset
+        from transformers import AutoTokenizer, TrainingArguments
+
+        from bidirectional_qwen3_encoder.llm2vec import (
+            MNTP,
+            MNTPCollator,
         )
-        from bidirectional_qwen3_encoder.utils.types import (
-            AttentionImplementations,
+        from bidirectional_qwen3_encoder.model import (
+            BidirectionalQwen3ModelForMNTP,
         )
+
+        model = BidirectionalQwen3ModelForMNTP.from_pretrained(
+            "Qwen/Qwen3-0.6B"
+        )
+        tokenizer = AutoTokenizer.from_pretrained(
+            "Qwen/Qwen3-0.6B", padding_side="right"
+        )
+        tokenizer.mask_token = "_"
+        ds = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1")
 
         mntp = MNTP(
-            name="qwen3-0.6b-mntp",
-            model_id="Qwen/Qwen3-0.6B",
-            attn_implementation=AttentionImplementations.SDPA,
-            max_seq_length=512,
-            dataset_config=TextDatasetConfig(
-                dataset_id="Salesforce/wikitext",
-                dataset_config_name="wikitext-103-raw-v1",
-            ),
-            training_args=MNTPTrainingArguments(),
-            mntp_config=MNTPConfig(),
+            model=model,
+            tokenizer=tokenizer,
+            collator=MNTPCollator(tokenizer),
+            seq_length=512,
+            training_args=TrainingArguments(max_steps=1000),
+            training_data=ds["train"],
+            eval_data=ds["validation"],
+            out_dir=Path("models/qwen3-0.6b-mntp"),
         )
-        mntp.train()  # saves to ./models/qwen3-0.6b-mntp
+        mntp.train()
 """
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import torch
-from datasets import DatasetDict, load_dataset
+from datasets import Dataset
 from transformers import (
-    AutoTokenizer,
     BatchEncoding,
     PreTrainedTokenizerBase,
     Trainer,
@@ -58,19 +68,13 @@ from transformers import (
 from transformers.tokenization_utils_base import EncodedInput
 from transformers.trainer_callback import PrinterCallback, ProgressCallback
 
-from bidirectional_qwen3_encoder.llm2vec.settings import (
-    MNTPConfig,
-    TextDatasetConfig,
-)
 from bidirectional_qwen3_encoder.model.bidirectional_qwen3 import (
     BidirectionalQwen3ModelForMNTP,
 )
 from bidirectional_qwen3_encoder.utils.callbacks import QuietProgressCallback
-from bidirectional_qwen3_encoder.utils.serialize import _to_serializable
 from bidirectional_qwen3_encoder.utils.training_logger import (
     TrainingLogger,
 )
-from bidirectional_qwen3_encoder.utils.types import AttentionImplementations
 
 
 @dataclass
@@ -129,7 +133,7 @@ class MNTPCollator:
 
         Returns:
             dict[str, torch.Tensor]: A dict containing the corrupted
-                input_ids, attention_mask and label
+                input_ids, attention_mask and labels
         """
         batch = self.tokenizer.pad(
             examples,
@@ -167,13 +171,13 @@ class MNTPCollator:
         }
 
     def _get_special_tokens(self, original: torch.Tensor) -> torch.Tensor:
-        """Retrieves special tokens from a tokenizer.
+        """Marks the positions of the tokenizer's special tokens.
 
         Args:
-            original (torch.Tensor): Tensor of input tokens
+            original: Tensor of input tokens
 
         Returns:
-            torch.Tensor: Tensor of special tokens
+            torch.Tensor: Boolean mask, True at special tokens
         """
         return torch.isin(original, self._special_ids)
 
@@ -183,8 +187,8 @@ class MNTPCollator:
         """Retrieves masked labels for MNTP.
 
         Args:
-            original (torch.Tensor): Tensor of input tokens
-            selected (torch.Tensor): Boolean mask of selected tokens
+            original: Tensor of input tokens
+            selected: Boolean mask of selected tokens
 
         Returns:
             torch.Tensor: Labels
@@ -200,8 +204,8 @@ class MNTPCollator:
         """Corrupts tokens with configured probabilities for MNTP.
 
         Args:
-            original (torch.Tensor): Tensor of input tokens
-            selected (torch.Tensor): Boolean mask of selected tokens
+            original: Tensor of input tokens
+            selected: Boolean mask of selected tokens
 
         Returns:
             torch.Tensor: Tensor of corrupted input tokens
@@ -238,29 +242,24 @@ class MNTP:
 
     def __init__(
         self,
-        name: str,
-        model_id: str,
-        attn_implementation: AttentionImplementations,
-        max_seq_length: int,
-        dataset_config: TextDatasetConfig,
+        model: BidirectionalQwen3ModelForMNTP,
+        tokenizer: PreTrainedTokenizerBase,
+        collator: MNTPCollator,
+        seq_length: int,
         training_args: TrainingArguments,
-        mntp_config: MNTPConfig,
+        training_data: Dataset,
+        eval_data: Dataset | None = None,
         out_dir: Path | None = None,
-        dtype: torch.dtype = torch.bfloat16,
     ) -> None:
-        self._name = name
-        self._model_id = model_id
-        self._attn_implementation = attn_implementation
-        self._max_seq_length = max_seq_length
-        self._training_args = training_args
-        self._training_args.run_name = self._name
-        self._mntp_config = mntp_config
-        self._dataset_config = dataset_config
-        self._out_dir = (
-            out_dir if out_dir else Path.joinpath(Path.cwd(), "models", f"{self._name}")
-        )
-        self._training_args.output_dir = str(self._out_dir)
-        self._dtype = dtype
+        self.model = model
+        self.tokenizer = tokenizer
+        self.collator = collator
+        self.seq_length = seq_length
+        self.training_args = training_args
+        self.training_data = training_data
+        self.eval_data = eval_data
+        self.out_dir = out_dir
+        self.training_args.output_dir = str(self.out_dir)
 
     def _tokenize(
         self, batch: dict[str, list[str]], tokenizer: PreTrainedTokenizerBase
@@ -270,8 +269,8 @@ class MNTP:
         The EOS token marks document boundaries after packing.
 
         Args:
-            batch (dict[str, list[str]]): Batch of examples
-            tokenizer (PreTrainedTokenizerBase): Tokenizer
+            batch: Batch of examples
+            tokenizer: Tokenizer
 
         Returns:
             dict[str, list[list[int]]]: Batch with "input_ids" only
@@ -283,9 +282,7 @@ class MNTP:
         if not isinstance(eos_token_id, int):
             raise TypeError("Tokenizer has no EOS token.")
 
-        encoded = tokenizer(
-            batch[self._dataset_config.sentences_column], add_special_tokens=False
-        )
+        encoded = tokenizer(batch["text"], add_special_tokens=False)
 
         return {"input_ids": [ids + [eos_token_id] for ids in encoded["input_ids"]]}
 
@@ -293,101 +290,54 @@ class MNTP:
         """Concatenates documents into equal-sized chunks w/o padding.
 
         Trailing tokens that do not fill a complete chunk are dropped.
-        Packs batch with "input_ids" chunks of exactly max_seq_length
+        Packs batch with "input_ids" chunks of exactly seq_length
         tokens and an all-ones "attention_mask" of the same shape.
 
         Args:
-            batch (dict[str, list[list[int]]]): Tokenized batch
+            batch: Tokenized batch
 
         Returns:
             dict: Packed batch
         """
         ids = [t for seq in batch["input_ids"] for t in seq]
-        n = len(ids) // self._max_seq_length * self._max_seq_length
-        chunks = [
-            ids[i : i + self._max_seq_length] for i in range(0, n, self._max_seq_length)
-        ]
+        n = len(ids) // self.seq_length * self.seq_length
+        chunks = [ids[i : i + self.seq_length] for i in range(0, n, self.seq_length)]
 
         return {
             "input_ids": chunks,
-            "attention_mask": [[1] * self._max_seq_length for _ in chunks],
+            "attention_mask": [[1] * self.seq_length for _ in chunks],
         }
 
-    def _load_dataset(
-        self,
-        tokenizer: PreTrainedTokenizerBase,
-    ) -> DatasetDict:
-        """Loads a text dataset.
-
-        Tokenizes and packs dataset into fixed-length chunks for MNTP.
+    def _prepare_dataset(self, dataset: Dataset) -> Dataset:
+        """Tokenizes and packs a text dataset into fixed-length chunks.
 
         Args:
-            tokenizer (PreTrainedTokenizerBase): Tokenizer
+            dataset: Dataset with a ``"text"`` column
 
         Returns:
-            DatasetDict: Dataset
-
-        Raises:
-            KeyError: If a configured split is missing from the dataset
+            Dataset: Packed ``input_ids`` and ``attention_mask``
         """
-        ds = load_dataset(
-            self._dataset_config.dataset_id,
-            name=self._dataset_config.dataset_config_name,
-        )
-
-        required = [self._dataset_config.train_key]
-        if self._dataset_config.eval_key:
-            required.append(self._dataset_config.eval_key)
-        for split in required:
-            if split not in ds:
-                raise KeyError(
-                    f"Split {split!r} not in dataset. Available: {list(ds)}."
-                )
-
-        ds = ds.map(
+        ds = dataset.map(
             self._tokenize,
             batched=True,
-            remove_columns=next(iter(ds.column_names.values())),
-            fn_kwargs={"tokenizer": tokenizer},
-        )
-        ds = ds.map(
-            self._pack,
-            batched=True,
-            remove_columns=["input_ids"],
+            remove_columns=dataset.column_names,
+            fn_kwargs={"tokenizer": self.tokenizer},
         )
 
-        return ds
+        return ds.map(self._pack, batched=True, remove_columns=["input_ids"])
 
     def train(self) -> None:
         """Train a ``BidirectionalQwen3Model`` model with MNTP."""
-        model = BidirectionalQwen3ModelForMNTP.from_pretrained(
-            self._model_id,
-            dtype=self._dtype,
-            attn_implementation=self._attn_implementation,
-        )
-
-        tokenizer = AutoTokenizer.from_pretrained(self._model_id, padding_side="right")
-        if self._mntp_config.mask_token:
-            tokenizer.mask_token = self._mntp_config.mask_token
-
-        ds = self._load_dataset(tokenizer)
-
         trainer = Trainer(
-            model=model,
-            args=self._training_args,
-            train_dataset=ds[self._dataset_config.train_key],
+            model=self.model,
+            args=self.training_args,
+            train_dataset=self._prepare_dataset(self.training_data),
             eval_dataset=(
-                ds[self._dataset_config.eval_key]
-                if self._dataset_config.eval_key
+                self._prepare_dataset(self.eval_data)
+                if self.eval_data is not None
                 else None
             ),
-            data_collator=MNTPCollator(
-                tokenizer,
-                self._mntp_config.mask_probability,
-                self._mntp_config.mask_replace_probability,
-                self._mntp_config.random_replace_probability,
-            ),
-            processing_class=tokenizer,
+            data_collator=self.collator,
         )
 
         trainer.remove_callback(ProgressCallback)
@@ -396,35 +346,8 @@ class MNTP:
 
         trainer.train()
 
-        training_logger = TrainingLogger(log_path=self._out_dir)
-        training_logger(trainer.state.log_history)
-
-        model.model.save_pretrained(f"{self._out_dir}")
-        tokenizer.save_pretrained(f"{self._out_dir}")
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize the trainer config to a dict.
-
-        Returns:
-            dict[str, Any]: Serialized config dict
-        """
-        return {
-            name.lstrip("_"): _to_serializable(value)
-            for name, value in vars(self).items()
-        }
-
-    def to_json(self, path: Path | None = None, indent: int = 2) -> str:
-        """Serialize the trainer config to json.
-
-        Args:
-            path (Path | None, optional): Save path. Defaults to None.
-            indent (int, optional): JSON indentation. Defaults to 2.
-
-        Returns:
-            str: JSON string
-        """
-        text = json.dumps(self.to_dict(), indent=indent)
-        if path is not None:
-            path.write_text(text)
-
-        return text
+        if self.out_dir:
+            self.model.model.save_pretrained(f"{self.out_dir}")
+            self.tokenizer.save_pretrained(f"{self.out_dir}")
+            training_logger = TrainingLogger(log_path=self.out_dir)
+            training_logger(trainer.state.log_history)

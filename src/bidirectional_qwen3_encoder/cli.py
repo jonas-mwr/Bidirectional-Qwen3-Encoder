@@ -7,11 +7,8 @@ from typing import Annotated
 import torch
 import typer
 from sentence_transformers import SentenceTransformerTrainingArguments
-from transformers import TrainingArguments
 
-from bidirectional_qwen3_encoder.llm2vec.mntp import MNTP
 from bidirectional_qwen3_encoder.llm2vec.settings import (
-    MNTPConfig,
     SimCSELossConfig,
     TextDatasetConfig,
 )
@@ -84,85 +81,6 @@ def _parse_dtype(dtype: str) -> torch.dtype:
             f"Unknown torch dtype {dtype!r}.", param_hint="--dtype"
         )
     return value
-
-
-@app.command(
-    help="Converts a causal Qwen3 to a bidirectional full-sequence encoder using MNTP."
-)
-def mntp(  # noqa: D103
-    name: Annotated[str, typer.Option(help="Friendly name for the model run")],
-    model_id: Annotated[str, typer.Option(help="Model ID or path.")],
-    attn_implementation: Annotated[
-        AttentionImplementations,
-        typer.Option(help="Attention backbone."),
-    ],
-    max_seq_length: Annotated[
-        int, typer.Option(help="Maximum sequence length in tokens.")
-    ],
-    dataset_config: Annotated[
-        str,
-        typer.Option(
-            help='HuggingFace Datasets config as inline JSON, e.g. \'{"dataset_id": "..."}\'.'
-        ),
-    ],
-    training_args: Annotated[
-        str | None,
-        typer.Option(
-            help="Transformers training arguments as inline JSON. Loads default values if None."
-        ),
-    ] = None,
-    mntp_config: Annotated[
-        str | None,
-        typer.Option(
-            help="Config parameters for MNTP training as inline JSON. Loads default values if None."
-        ),
-    ] = None,
-    out_dir: Annotated[Path | None, typer.Option()] = None,
-    dtype: Annotated[str, typer.Option()] = "bfloat16",
-    json_file: Annotated[
-        Path | None,
-        typer.Option(
-            "--json",
-            callback=load_json,
-            is_eager=True,
-            exists=True,
-            file_okay=True,
-            dir_okay=False,
-            readable=True,
-            help="Load parameter values from a JSON file.",
-        ),
-    ] = None,
-    dry_run: Annotated[
-        bool,
-        typer.Option(
-            help="Performs a dry-run for testing. Dumps MNTP config to a json object."
-        ),
-    ] = False,
-) -> None:
-    torch_dtype = _parse_dtype(dtype)
-
-    dataset_cfg = parse_json_config(TextDatasetConfig, dataset_config)
-    assert dataset_cfg is not None
-    training_cfg = parse_json_config(TrainingArguments, training_args)
-    mntp_cfg = parse_json_config(MNTPConfig, mntp_config)
-
-    trainer = MNTP(
-        name=name,
-        model_id=model_id,
-        attn_implementation=attn_implementation,
-        max_seq_length=max_seq_length,
-        dataset_config=dataset_cfg,
-        training_args=training_cfg or TrainingArguments(),
-        mntp_config=mntp_cfg or MNTPConfig(),
-        out_dir=out_dir,
-        dtype=torch_dtype,
-    )
-
-    if dry_run:
-        conf = trainer.to_json()
-        print(conf)
-    else:
-        trainer.train()
 
 
 @app.command(
