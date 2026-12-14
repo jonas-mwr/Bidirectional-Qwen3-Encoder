@@ -21,8 +21,10 @@ uv add bidirectional-qwen3-encoder
 # optional extras
 uv add "bidirectional-qwen3-encoder[optimi]"      # torch-optimi optimizers
 uv add "bidirectional-qwen3-encoder[plot]"        # PNG plots of training logs
-uv add "bidirectional-qwen3-encoder[flash-attn]"  # flash_attention_2
 ```
+
+To use `flash_attention_2`, install
+[flash-attn](https://github.com/Dao-AILab/flash-attention) yourself.
 
 ## Use as a library
 

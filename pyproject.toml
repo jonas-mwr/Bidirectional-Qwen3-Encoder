@@ -26,17 +26,10 @@ dev = [
 [project.optional-dependencies]
 plot = ["seaborn>=0.13.2"]
 optimi = ["torch-optimi>=0.3.3"]
-flash-attn = ["flash-attn", "packaging" , "ninja", "setuptools"]
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
-
-[tool.uv]
-no-build-isolation-package = ["flash-attn"]
-
-[tool.uv.sources]
-flash-attn = { git = "https://github.com/Dao-AILab/flash-attention.git", branch = "main" }
 
 [tool.ruff.lint]
 extend-select = ["W505", "D", "ANN"]
