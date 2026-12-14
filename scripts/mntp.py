@@ -31,7 +31,7 @@ DATA_SEED = 42
 
 def run_mntp(
     model_id: str,
-    attention: Literal["eager", "sdpa", "flash-attn"],
+    attention: Literal["eager", "sdpa", "flash_attention_2"],
     seq_length: int,
     dataset_id: str,
     steps: int = 1000,
@@ -86,11 +86,13 @@ def run_mntp(
         random_replace_probability: Probability of replacing a selected
             token with a random token
         out_dir: Output directory for the model and stats. Defaults to
-            ``./models/MNTP-<model_id>``
+            ``./models/MNTP-<name>``, where ``<name>`` is the part of
+            ``model_id`` after the last ``/``
         dtype: Dtype the model is loaded in
     """
     if not out_dir:
-        out_dir = Path.joinpath(Path.cwd(), "models", f"MNTP-{model_id}")
+        model_name = model_id.rstrip("/").rsplit("/", 1)[-1]
+        out_dir = Path.joinpath(Path.cwd(), "models", f"MNTP-{model_name}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     dataset = load_dataset(path=dataset_id, name=dataset_name)
@@ -161,7 +163,7 @@ if __name__ == "__main__":
         "-a",
         "--attention",
         type=str,
-        choices=["eager", "sdpa", "flash-attn"],
+        choices=["eager", "sdpa", "flash_attention_2"],
         required=True,
         help="Attention implementation.",
     )
@@ -256,9 +258,7 @@ if __name__ == "__main__":
         default=None,
         help="Output directory, where model and stats are saved.",
     )
-    parser.add_argument(
-        "--dtype", type=str, default="bfloat16", help="Model dtype."
-    )
+    parser.add_argument("--dtype", type=str, default="bfloat16", help="Model dtype.")
 
     args = parser.parse_args()
     run_mntp(**vars(args))
