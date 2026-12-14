@@ -34,6 +34,7 @@ Examples:
 """
 
 from pathlib import Path
+from typing import Literal
 
 import torch
 from sentence_transformers import SentenceTransformer
@@ -48,7 +49,6 @@ from bidirectional_qwen3_encoder.model.bidirectional_qwen3 import (
     BidirectionalQwen3Model,
 )
 from bidirectional_qwen3_encoder.utils.types import (
-    AttentionImplementations,
     PoolingStrategies,
 )
 
@@ -67,51 +67,53 @@ class SentenceTransformerConverter:
 
     def __init__(
         self,
-        name: str,
         model_id: str,
-        attn_implementation: AttentionImplementations,
+        attention: Literal["eager", "sdpa", "flash_attention_2"],
         pooling: PoolingStrategies = PoolingStrategies.MEAN,
         normalize: bool = True,
-        max_seq_length: int | None = None,
+        seq_length: int | None = None,
         out_dir: Path | None = None,
         dtype: torch.dtype = torch.bfloat16,
     ) -> None:
-        self._name = name
-        self._model_id = model_id
-        self._attn_implementation = attn_implementation
-        self._pooling = pooling
-        self._normalize = normalize
-        self._max_seq_length = max_seq_length
-        self._out_dir = (
-            out_dir if out_dir else Path.joinpath(Path.cwd(), "models", f"{self._name}")
+        self.model_id = model_id
+        self.attention = attention
+        self.pooling = pooling
+        self.normalize = normalize
+        self.seq_length = seq_length
+        model_name = model_id.rstrip("/").rsplit("/", 1)[-1]
+        self.out_dir = (
+            out_dir
+            if out_dir
+            else Path.joinpath(Path.cwd(), "models", f"ST-{model_name}")
         )
-        self._dtype = dtype
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.dtype = dtype
 
     def _stage_bidirectional_checkpoint(self) -> None:
         """Saves the backbone, config and tokenizer to ``out_dir``."""
         backbone = BidirectionalQwen3Model.from_pretrained(
-            self._model_id,
-            dtype=self._dtype,
-            attn_implementation=self._attn_implementation,
+            self.model_id,
+            dtype=self.dtype,
+            attn_implementation=self.attention,
         )
-        backbone.save_pretrained(str(self._out_dir))
+        backbone.save_pretrained(str(self.out_dir))
         del backbone
 
-        tokenizer = AutoTokenizer.from_pretrained(self._model_id)
-        tokenizer.save_pretrained(str(self._out_dir))
+        tokenizer = AutoTokenizer.from_pretrained(self.model_id)
+        tokenizer.save_pretrained(str(self.out_dir))
 
     def convert(self) -> None:
         """Builds SentenceTransformer and saves it to ``out_dir``."""
-        self._out_dir.mkdir(parents=True, exist_ok=True)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
         self._stage_bidirectional_checkpoint()
 
         transformer = Transformer(
-            str(self._out_dir),
+            str(self.out_dir),
             model_kwargs={
-                "dtype": self._dtype,
-                "attn_implementation": self._attn_implementation.value,
+                "dtype": self.dtype,
+                "attn_implementation": self.attention,
             },
-            max_seq_length=self._max_seq_length,
+            max_seq_length=self.seq_length,
         )
         if not isinstance(transformer.auto_model, BidirectionalQwen3Model):
             raise TypeError(
@@ -124,11 +126,11 @@ class SentenceTransformerConverter:
             transformer,
             Pooling(
                 transformer.get_embedding_dimension(),
-                pooling_mode=self._pooling.value,
+                pooling_mode=self.pooling.value,
             ),
         ]
-        if self._normalize:
+        if self.normalize:
             modules.append(Normalize())
 
         model = SentenceTransformer(modules=modules)
-        model.save(str(self._out_dir))
+        model.save(str(self.out_dir))

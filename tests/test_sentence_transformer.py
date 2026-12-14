@@ -38,8 +38,8 @@ class TestSentenceTransformerConverter(unittest.TestCase):
         SentenceTransformerConverter(
             name="test",
             model_id=str(checkpoint),
-            attn_implementation=AttentionImplementations.EAGER,
-            max_seq_length=MAX_SEQ_LENGTH,
+            attention=AttentionImplementations.EAGER,
+            seq_length=MAX_SEQ_LENGTH,
             out_dir=cls.out_dir,
             dtype=torch.float32,
         ).convert()

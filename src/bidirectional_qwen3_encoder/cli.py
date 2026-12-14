@@ -13,12 +13,8 @@ from bidirectional_qwen3_encoder.llm2vec.settings import (
     TextDatasetConfig,
 )
 from bidirectional_qwen3_encoder.llm2vec.sim_cse import SimCSE
-from bidirectional_qwen3_encoder.utils.sentence_transformer import (
-    SentenceTransformerConverter,
-)
 from bidirectional_qwen3_encoder.utils.types import (
     AttentionImplementations,
-    PoolingStrategies,
 )
 
 app = typer.Typer(
@@ -81,48 +77,6 @@ def _parse_dtype(dtype: str) -> torch.dtype:
             f"Unknown torch dtype {dtype!r}.", param_hint="--dtype"
         )
     return value
-
-
-@app.command(
-    "to-st",
-    help="Converts a (bidirectional) Qwen3 checkpoint into a SentenceTransformer.",
-)
-def to_st(  # noqa: D103
-    name: Annotated[str, typer.Option(help="Friendly name for the model.")],
-    model_id: Annotated[
-        str,
-        typer.Option(help="Model ID or path, e.g. an LLM2Vec output directory."),
-    ],
-    attn_implementation: Annotated[
-        AttentionImplementations,
-        typer.Option(help="Attention backbone."),
-    ],
-    pooling: Annotated[
-        PoolingStrategies,
-        typer.Option(help="Pooling strategy over token embeddings."),
-    ] = PoolingStrategies.MEAN,
-    normalize: Annotated[
-        bool,
-        typer.Option(help="Append a Normalize module (unit-length embeddings)."),
-    ] = True,
-    max_seq_length: Annotated[
-        int | None,
-        typer.Option(help="Maximum sequence length in tokens. Model default if None."),
-    ] = None,
-    out_dir: Annotated[Path | None, typer.Option()] = None,
-    dtype: Annotated[str, typer.Option()] = "bfloat16",
-) -> None:
-    converter = SentenceTransformerConverter(
-        name=name,
-        model_id=model_id,
-        attn_implementation=attn_implementation,
-        pooling=pooling,
-        normalize=normalize,
-        max_seq_length=max_seq_length,
-        out_dir=out_dir,
-        dtype=_parse_dtype(dtype),
-    )
-    converter.convert()
 
 
 @app.command(
