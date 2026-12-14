@@ -6,7 +6,7 @@ from unittest import mock
 from datasets import Dataset
 from sentence_transformers import SentenceTransformerTrainingArguments
 
-from bidirectional_qwen3_encoder.llm2vec.sim_cse import SimCSE
+from bidirectional_qwen3_encoder import SimCSE
 
 LONG_TEXT = "a sentence that is clearly longer than the minimum length"
 TEXTS = ["", "  short  ", f"  {LONG_TEXT}  "]

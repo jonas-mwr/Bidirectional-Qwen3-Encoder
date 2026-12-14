@@ -1,12 +1,17 @@
-"""Writes ``transformers`` training metrics to CSV and plots them."""
+"""Writes ``transformers`` training metrics to CSV and plots them.
+
+Plotting needs the optional ``plot`` extra (seaborn). Without it, only
+the CSV is written.
+"""
 
 import csv
+import importlib.util
+import logging
 from dataclasses import MISSING, asdict, dataclass, fields
 from operator import attrgetter
 from pathlib import Path
 
-import seaborn as sns
-from matplotlib.figure import Figure
+logger = logging.getLogger(__name__)
 
 FIGSIZE = (12, 6)
 PLOT_STYLE = "whitegrid"
@@ -46,7 +51,8 @@ class TrainingLogger:
     """Saves a trainer's log history as a CSV file and metric plots.
 
     Output goes to ``<log_path>/training_logs``: one CSV with a row per
-    step and one PNG line plot per field of ``record_cls``.
+    step and, if seaborn is installed, one PNG line plot per field of
+    ``record_cls``.
 
     Args:
         log_path: Directory in which the log folder is created.
@@ -92,6 +98,9 @@ class TrainingLogger:
             writer.writerows(asdict(record) for record in records)
 
     def _plot(self, metric: str, data: list[float]) -> None:
+        import seaborn as sns
+        from matplotlib.figure import Figure
+
         fig = Figure(figsize=FIGSIZE)
         with sns.axes_style(PLOT_STYLE):
             ax = fig.subplots()
@@ -116,6 +125,13 @@ class TrainingLogger:
         """
         records = self._parse_logs(logs=logs)
         self._write_logs(records=records)
+
+        if importlib.util.find_spec("seaborn") is None:
+            logger.info(
+                "seaborn is not installed; skipping training plots. "
+                "Install the 'plot' extra to enable them."
+            )
+            return
 
         for f in fields(self._record_cls):
             self._plot(

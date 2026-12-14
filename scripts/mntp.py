@@ -13,9 +13,10 @@ from typing import Literal
 from datasets import load_dataset
 from transformers import AutoTokenizer, TrainingArguments
 
-from bidirectional_qwen3_encoder.llm2vec.mntp import MNTP, MNTPCollator
-from bidirectional_qwen3_encoder.model.bidirectional_qwen3 import (
+from bidirectional_qwen3_encoder import (
+    MNTP,
     BidirectionalQwen3ModelForMNTP,
+    MNTPCollator,
 )
 
 LOGGING_STRATEGY = "steps"

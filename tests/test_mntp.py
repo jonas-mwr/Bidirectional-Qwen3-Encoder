@@ -16,10 +16,11 @@ from transformers import (
 )
 
 from bidirectional_qwen3_encoder import (
+    MNTP,
     BidirectionalQwen3Model,
     BidirectionalQwen3ModelForMNTP,
+    MNTPCollator,
 )
-from bidirectional_qwen3_encoder.llm2vec.mntp import MNTP, MNTPCollator
 from tests.fixtures import load_tokenizer, save_tiny_qwen3
 
 MASK_TOKEN = "_"

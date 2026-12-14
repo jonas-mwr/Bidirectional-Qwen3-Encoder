@@ -9,27 +9,25 @@ SimCSE training.
 Examples:
     Convert an MNTP output into a SentenceTransformer::
 
-        from bidirectional_qwen3_encoder.utils import (
-            sentence_transformer,
-        )
-        from bidirectional_qwen3_encoder.utils.types import (
-            AttentionImplementations,
+        from pathlib import Path
+
+        from bidirectional_qwen3_encoder import (
+            SentenceTransformerConverter,
         )
 
-        converter = sentence_transformer.SentenceTransformerConverter(
-            name="qwen3-0.6b-st",
-            model_id="models/qwen3-0.6b-mntp",
-            attn_implementation=AttentionImplementations.SDPA,
-            max_seq_length=512,
-        )
-        converter.convert()  # saves to ./models/qwen3-0.6b-st
+        SentenceTransformerConverter(
+            model_id="models/MNTP-Qwen3-0.6B",
+            attention="sdpa",
+            out_dir=Path("models/ST-MNTP-Qwen3-0.6B"),
+            seq_length=512,
+        ).convert()
 
     Load the converted model::
 
         from sentence_transformers import SentenceTransformer
 
         model = SentenceTransformer(
-            "models/qwen3-0.6b-st", trust_remote_code=True
+            "models/ST-MNTP-Qwen3-0.6B", trust_remote_code=True
         )
 """
 
@@ -69,31 +67,35 @@ class SentenceTransformerConverter:
 
     The saved model loads with ``SentenceTransformer(path)`` with
     ``trust_remote_code=True``: the checkpoint ships its own copy of
-    ``bidirectional_qwen3.py``.
+    ``bidirectional_qwen3.py``. Inputs are encoded as plain text,
+    without the tokenizer's chat template.
+
+    Args:
+        model_id: HuggingFace ID or path to a Qwen3 checkpoint
+        attention: Attention implementation
+        out_dir: Directory the SentenceTransformer is saved to
+        pooling: Pooling strategy over token embeddings
+        normalize: Whether to append a ``Normalize`` module
+        seq_length: Maximum sequence length. Model default if None
+        dtype: Dtype the model is loaded and saved in
     """
 
     def __init__(
         self,
         model_id: str,
         attention: Literal["eager", "sdpa", "flash_attention_2"],
+        out_dir: Path,
         pooling: PoolingStrategies = PoolingStrategies.MEAN,
         normalize: bool = True,
         seq_length: int | None = None,
-        out_dir: Path | None = None,
         dtype: torch.dtype = torch.bfloat16,
     ) -> None:
         self.model_id = model_id
         self.attention = attention
+        self.out_dir = Path(out_dir)
         self.pooling = pooling
         self.normalize = normalize
         self.seq_length = seq_length
-        model_name = model_id.rstrip("/").rsplit("/", 1)[-1]
-        self.out_dir = (
-            out_dir
-            if out_dir
-            else Path.joinpath(Path.cwd(), "models", f"ST-{model_name}")
-        )
-        self.out_dir.mkdir(parents=True, exist_ok=True)
         self.dtype = dtype
 
     def _stage_bidirectional_checkpoint(self) -> None:

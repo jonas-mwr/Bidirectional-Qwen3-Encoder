@@ -23,10 +23,7 @@ from sentence_transformers.sentence_transformer.losses import (
     CachedMultipleNegativesRankingLoss,
 )
 
-from bidirectional_qwen3_encoder.llm2vec.sim_cse import (
-    STS_EVALUATOR_NAME,
-    SimCSE,
-)
+from bidirectional_qwen3_encoder import STS_EVALUATOR_NAME, SimCSE
 
 LOGGING_STRATEGY = "steps"
 LOGGING_STEPS_RATIO = 0.1

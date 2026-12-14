@@ -18,9 +18,8 @@ Examples:
     Build an encoder from any Qwen3 checkpoint with ``transformers``::
 
         from transformers import AutoTokenizer
-        from bidirectional_qwen3_encoder.model import (
-            BidirectionalQwen3Model,
-        )
+
+        from bidirectional_qwen3_encoder import BidirectionalQwen3Model
 
         model_id = "Qwen/Qwen3-0.6B"
         model = BidirectionalQwen3Model.from_pretrained(model_id)

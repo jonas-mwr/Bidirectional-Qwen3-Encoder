@@ -10,7 +10,7 @@ from typing import Literal
 
 import torch
 
-from bidirectional_qwen3_encoder.llm2vec.sentence_transformer import (
+from bidirectional_qwen3_encoder import (
     PoolingStrategies,
     SentenceTransformerConverter,
 )
@@ -48,6 +48,10 @@ def run_to_st(
     torch_dtype = getattr(torch, dtype, None)
     if not isinstance(torch_dtype, torch.dtype):
         raise TypeError(f"Unknown torch dtype {dtype!r}.")
+
+    if not out_dir:
+        model_name = model_id.rstrip("/").rsplit("/", 1)[-1]
+        out_dir = Path.joinpath(Path.cwd(), "models", f"ST-{model_name}")
 
     SentenceTransformerConverter(
         model_id=model_id,

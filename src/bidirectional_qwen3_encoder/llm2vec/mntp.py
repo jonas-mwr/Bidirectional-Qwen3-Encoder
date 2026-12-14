@@ -23,12 +23,10 @@ Examples:
         from datasets import load_dataset
         from transformers import AutoTokenizer, TrainingArguments
 
-        from bidirectional_qwen3_encoder.llm2vec import (
+        from bidirectional_qwen3_encoder import (
             MNTP,
-            MNTPCollator,
-        )
-        from bidirectional_qwen3_encoder.model import (
             BidirectionalQwen3ModelForMNTP,
+            MNTPCollator,
         )
 
         model = BidirectionalQwen3ModelForMNTP.from_pretrained(
@@ -53,6 +51,7 @@ Examples:
         mntp.train()
 """
 
+import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -68,12 +67,12 @@ from transformers import (
 from transformers.tokenization_utils_base import EncodedInput
 from transformers.trainer_callback import PrinterCallback, ProgressCallback
 
+from bidirectional_qwen3_encoder._utils.callbacks import QuietProgressCallback
+from bidirectional_qwen3_encoder._utils.training_logger import (
+    TrainingLogger,
+)
 from bidirectional_qwen3_encoder.model.bidirectional_qwen3 import (
     BidirectionalQwen3ModelForMNTP,
-)
-from bidirectional_qwen3_encoder.utils.callbacks import QuietProgressCallback
-from bidirectional_qwen3_encoder.utils.training_logger import (
-    TrainingLogger,
 )
 
 
@@ -82,6 +81,21 @@ class MNTPCollator:
     """Data collator for MNTP training.
 
     Returns tokenized corrupted input for MNTP training on an LM head.
+
+    Args:
+        tokenizer: Tokenizer with a mask token and a padding token
+        mask_probability: Probability of selecting a token for
+            prediction. Every row with eligible tokens gets at least
+            one target
+        mask_replace_probability: Probability of replacing a selected
+            token with the mask token
+        random_replace_probability: Probability of replacing a
+            selected token with a random token. The rest stay unchanged
+
+    Raises:
+        TypeError: If the tokenizer has no mask token
+        ValueError: If the tokenizer has no padding token or a
+            probability is out of range
     """
 
     tokenizer: PreTrainedTokenizerBase
@@ -238,7 +252,21 @@ class MNTPCollator:
 
 
 class MNTP:
-    """MNTP Trainer."""
+    """MNTP trainer.
+
+    Args:
+        model: Model to train
+        tokenizer: Tokenizer, saved to ``out_dir`` with the encoder
+        collator: Collator that corrupts the packed sequences
+        seq_length: Length of the packed training sequences
+        training_args: Training arguments. Not modified; a copy with
+            ``output_dir=out_dir`` is used if ``out_dir`` is set
+        training_data: Dataset with a ``"text"`` column
+        eval_data: Optional evaluation dataset with a ``"text"`` column
+        out_dir: If set, the encoder backbone
+            (``BidirectionalQwen3Model``), the tokenizer and the
+            training log are saved there after training
+    """
 
     def __init__(
         self,
@@ -260,6 +288,7 @@ class MNTP:
         self.eval_data = eval_data
         self.out_dir = out_dir
         if self.out_dir is not None:
+            self.training_args = copy.copy(training_args)
             self.training_args.output_dir = str(self.out_dir)
 
     def _tokenize(

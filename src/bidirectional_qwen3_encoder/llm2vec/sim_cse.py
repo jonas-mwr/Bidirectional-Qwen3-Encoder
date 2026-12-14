@@ -32,7 +32,7 @@ Examples:
             losses,
         )
 
-        from bidirectional_qwen3_encoder.llm2vec import (
+        from bidirectional_qwen3_encoder import (
             STS_EVALUATOR_NAME,
             SimCSE,
         )
@@ -66,6 +66,7 @@ Examples:
         simcse.train()
 """
 
+import copy
 from pathlib import Path
 
 from datasets import Dataset
@@ -82,8 +83,8 @@ from sentence_transformers.sentence_transformer.losses import (
 )
 from transformers.trainer_callback import PrinterCallback, ProgressCallback
 
-from bidirectional_qwen3_encoder.utils.callbacks import QuietProgressCallback
-from bidirectional_qwen3_encoder.utils.training_logger import (
+from bidirectional_qwen3_encoder._utils.callbacks import QuietProgressCallback
+from bidirectional_qwen3_encoder._utils.training_logger import (
     STSTrainingRecord,
     TrainingLogger,
     TrainingRecord,
@@ -93,7 +94,23 @@ STS_EVALUATOR_NAME = "sts"
 
 
 class SimCSE:
-    """Unsupervised SimCSE trainer."""
+    """Unsupervised SimCSE trainer.
+
+    Args:
+        model: SentenceTransformer to train, loaded with attention
+            dropout
+        loss: Contrastive loss over in-batch negatives
+        training_args: Training arguments. Not modified; a copy with
+            ``output_dir=out_dir`` is used if ``out_dir`` is set
+        training_data: Dataset with a ``"text"`` column
+        eval_data: Optional evaluation dataset with a ``"text"`` column
+        evaluator: Optional STS evaluator. Name it
+            ``STS_EVALUATOR_NAME`` to log its score
+        min_text_length: Texts shorter than this many characters after
+            stripping are dropped
+        out_dir: If set, the model and the training log are saved
+            there after training
+    """
 
     def __init__(
         self,
@@ -115,6 +132,7 @@ class SimCSE:
         self.min_text_length = min_text_length
         self.out_dir = out_dir
         if self.out_dir is not None:
+            self.training_args = copy.copy(training_args)
             self.training_args.output_dir = str(self.out_dir)
 
     def _prepare_dataset(self, dataset: Dataset) -> Dataset:
