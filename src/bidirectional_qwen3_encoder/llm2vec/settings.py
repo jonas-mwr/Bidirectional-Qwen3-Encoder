@@ -45,26 +45,6 @@ class STSEvalConfig:
 
 
 @dataclass
-class MNTPConfig:
-    """Configuration for the MNTP data collator.
-
-    Attributes:
-        mask_token (str | None): Mask token.
-            Must be set, if tokenizer has no mask token
-        mask_probability (float): Probability that a token is masked
-        mask_replace_probability (float): Probability that a selected
-            token is masked using the ``mask_token``
-        random_replace_probability (float): Probability that a selected
-            token is masked using a random token
-    """
-
-    mask_token: str | None = "_"
-    mask_probability: float = 0.2
-    mask_replace_probability: float = 0.8
-    random_replace_probability: float = 0.1
-
-
-@dataclass
 class SimCSELossConfig:
     """Config values for SimCSE training using cached MNRL."""
 
