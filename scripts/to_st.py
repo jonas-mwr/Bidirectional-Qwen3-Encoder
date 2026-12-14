@@ -10,7 +10,7 @@ from typing import Literal
 
 import torch
 
-from bidirectional_qwen3_encoder.utils.sentence_transformer import (
+from bidirectional_qwen3_encoder.llm2vec.sentence_transformer import (
     SentenceTransformerConverter,
 )
 from bidirectional_qwen3_encoder.utils.types import PoolingStrategies

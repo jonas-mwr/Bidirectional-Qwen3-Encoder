@@ -14,7 +14,7 @@ from sentence_transformers.sentence_transformer.modules import (
 from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention
 
 from bidirectional_qwen3_encoder import BidirectionalQwen3Model
-from bidirectional_qwen3_encoder.utils.sentence_transformer import (
+from bidirectional_qwen3_encoder.llm2vec.sentence_transformer import (
     SentenceTransformerConverter,
 )
 from bidirectional_qwen3_encoder.utils.types import AttentionImplementations
