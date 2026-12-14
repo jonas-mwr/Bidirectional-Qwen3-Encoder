@@ -1,13 +1,26 @@
-"""Tests for the MNTP collator and MNTP data preparation."""
+"""Tests for the MNTP collator, data preparation and training."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 from datasets import Dataset
-from transformers import PreTrainedTokenizerBase, TrainingArguments
+from safetensors.torch import load_file
+from transformers import (
+    AutoModel,
+    AutoTokenizer,
+    PreTrainedTokenizerBase,
+    TrainingArguments,
+)
 
+from bidirectional_qwen3_encoder import (
+    BidirectionalQwen3Model,
+    BidirectionalQwen3ModelForMNTP,
+)
 from bidirectional_qwen3_encoder.llm2vec.mntp import MNTP, MNTPCollator
-from tests.fixtures import load_tokenizer
+from tests.fixtures import load_tokenizer, save_tiny_qwen3
 
 MASK_TOKEN = "_"
 SEEDS = range(10)
@@ -67,24 +80,8 @@ class TestMNTPCollator(unittest.TestCase):
 
         return collator(self.examples)
 
-    def test_first_position_and_padding_never_labelled(self) -> None:
-        """Padding and each row's first real token are never targets."""
-        for padding_side in ("right", "left"):
-            for seed in SEEDS:
-                with self.subTest(padding_side=padding_side, seed=seed):
-                    batch = self.collate(padding_side, 1.0, seed)
-                    labelled = batch["labels"].ne(-100)
-                    valid = batch["attention_mask"].bool()
-
-                    self.assertFalse(labelled[:, 0].any())
-                    self.assertFalse((labelled & ~valid).any())
-
-                    first_valid = valid.int().argmax(dim=1)
-                    rows = torch.arange(valid.size(0))
-                    self.assertFalse(labelled[rows, first_valid].any())
-
-    def test_special_tokens_never_selected(self) -> None:
-        """No label is a special token id."""
+    def test_targets_are_only_eligible_tokens(self) -> None:
+        """No target on padding, special ids or a row's first token."""
         special = torch.tensor(sorted(self.special_ids))
 
         for padding_side in ("right", "left"):
@@ -92,8 +89,16 @@ class TestMNTPCollator(unittest.TestCase):
                 with self.subTest(padding_side=padding_side, seed=seed):
                     batch = self.collate(padding_side, 1.0, seed)
                     labels = batch["labels"]
-                    targets = labels[labels.ne(-100)]
+                    labelled = labels.ne(-100)
+                    valid = batch["attention_mask"].bool()
 
+                    self.assertFalse((labelled & ~valid).any())
+
+                    first_valid = valid.int().argmax(dim=1)
+                    rows = torch.arange(valid.size(0))
+                    self.assertFalse(labelled[rows, first_valid].any())
+
+                    targets = labels[labelled]
                     self.assertGreater(targets.numel(), 0)
                     self.assertFalse(torch.isin(targets, special).any())
 
@@ -141,54 +146,84 @@ class TestMNTPCollator(unittest.TestCase):
 
 
 class TestMNTP(unittest.TestCase):
-    """Tokenization and packing of the MNTP training data."""
+    """Data preparation and training of ``MNTP``."""
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        """Build an ``MNTP`` trainer without loading a model."""
-        super().setUpClass()
-        cls.tokenizer = load_mntp_tokenizer("right")
-        cls.mntp = MNTP(
+    def test_prepare_dataset_packs_documents(self) -> None:
+        """EOS-terminated documents are packed into full chunks."""
+        tokenizer = load_mntp_tokenizer("right")
+        seq_length = 4
+        texts = ["first document", "the second one is longer", "third"]
+        mntp = MNTP(
             model=None,  # type: ignore[arg-type]
-            tokenizer=cls.tokenizer,
-            collator=MNTPCollator(cls.tokenizer),
-            seq_length=4,
+            tokenizer=tokenizer,
+            collator=MNTPCollator(tokenizer),
+            seq_length=seq_length,
             training_args=TrainingArguments(report_to="none"),
             training_data=Dataset.from_dict({"text": []}),
         )
 
-    def test_prepare_dataset_drops_other_columns(self) -> None:
-        """Only packed ``input_ids`` and ``attention_mask`` remain."""
-        dataset = Dataset.from_dict(
-            {"text": ["first document", "second one is longer"], "id": [0, 1]}
+        packed = mntp._prepare_dataset(
+            Dataset.from_dict({"text": texts, "id": [0, 1, 2]})
         )
 
-        packed = self.mntp._prepare_dataset(dataset)
+        stream = [
+            token
+            for text in texts
+            for token in [
+                *tokenizer(text, add_special_tokens=False)["input_ids"],
+                tokenizer.eos_token_id,
+            ]
+        ]
+        n_chunks = len(stream) // seq_length
+        self.assertGreater(n_chunks, 0)
+        self.assertNotEqual(len(stream) % seq_length, 0)
 
         self.assertEqual(set(packed.column_names), {"input_ids", "attention_mask"})
-        self.assertGreater(len(packed), 0)
-        for ids in packed["input_ids"]:
-            self.assertEqual(len(ids), 4)
+        self.assertEqual(
+            packed["input_ids"],
+            [
+                stream[i : i + seq_length]
+                for i in range(0, n_chunks * seq_length, seq_length)
+            ],
+        )
+        self.assertEqual(packed["attention_mask"], [[1] * seq_length] * n_chunks)
 
-    def test_tokenize_appends_eos(self) -> None:
-        """Every document is terminated with the EOS token."""
-        texts = ["first document", "second one"]
+    def test_train_saves_encoder(self) -> None:
+        """Training saves the bidirectional backbone and tokenizer."""
+        with tempfile.TemporaryDirectory() as tmp:
+            checkpoint = save_tiny_qwen3(Path(tmp, "qwen3"))
+            out_dir = Path(tmp, "mntp")
+            tokenizer = load_mntp_tokenizer("right")
 
-        encoded = self.mntp._tokenize({"text": texts}, self.tokenizer)
+            MNTP(
+                model=BidirectionalQwen3ModelForMNTP.from_pretrained(
+                    checkpoint, attn_implementation="sdpa", dtype=torch.float32
+                ),
+                tokenizer=tokenizer,
+                collator=MNTPCollator(tokenizer),
+                seq_length=8,
+                training_args=TrainingArguments(
+                    max_steps=2,
+                    per_device_train_batch_size=2,
+                    report_to="none",
+                    use_cpu=True,
+                    save_strategy="no",
+                    disable_tqdm=True,
+                ),
+                training_data=Dataset.from_dict({"text": TEXTS * 4}),
+                out_dir=out_dir,
+            ).train()
 
-        self.assertEqual(len(encoded["input_ids"]), len(texts))
-        for text, ids in zip(texts, encoded["input_ids"], strict=True):
-            plain = self.tokenizer(text, add_special_tokens=False)["input_ids"]
-            self.assertEqual(ids, [*plain, self.tokenizer.eos_token_id])
+            config = json.loads(Path(out_dir, "config.json").read_text())
+            self.assertEqual(config["architectures"], ["BidirectionalQwen3Model"])
+            weights = load_file(Path(out_dir, "model.safetensors"))
+            self.assertFalse(any("lm_head" in name for name in weights))
 
-    def test_pack_makes_fixed_length_chunks(self) -> None:
-        """Documents are concatenated; the partial tail is dropped."""
-        batch = {"input_ids": [[0, 1, 2], [3, 4, 5, 6, 7], [8, 9]]}
-
-        packed = self.mntp._pack(batch)
-
-        self.assertEqual(packed["input_ids"], [[0, 1, 2, 3], [4, 5, 6, 7]])
-        self.assertEqual(packed["attention_mask"], [[1] * 4] * 2)
+            encoder = AutoModel.from_pretrained(out_dir)
+            self.assertIsInstance(encoder, BidirectionalQwen3Model)
+            self.assertEqual(
+                AutoTokenizer.from_pretrained(out_dir).mask_token, MASK_TOKEN
+            )
 
 
 if __name__ == "__main__":

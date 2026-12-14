@@ -11,13 +11,13 @@ from sentence_transformers.sentence_transformer.modules import (
     Pooling,
     Transformer,
 )
-from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention
+from torch.nn import functional as F
 
 from bidirectional_qwen3_encoder import BidirectionalQwen3Model
 from bidirectional_qwen3_encoder.llm2vec.sentence_transformer import (
     SentenceTransformerConverter,
 )
-from tests.fixtures import save_tiny_qwen3
+from tests.fixtures import load_tokenizer, save_tiny_qwen3
 
 MAX_SEQ_LENGTH = 32
 
@@ -31,11 +31,11 @@ class TestSentenceTransformerConverter(unittest.TestCase):
         super().setUpClass()
         cls._tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls._tmp.name)
-        checkpoint = save_tiny_qwen3(tmp / "qwen3")
+        cls.checkpoint = save_tiny_qwen3(tmp / "qwen3")
         cls.out_dir = tmp / "st"
 
         SentenceTransformerConverter(
-            model_id=str(checkpoint),
+            model_id=str(cls.checkpoint),
             attention="sdpa",
             seq_length=MAX_SEQ_LENGTH,
             out_dir=cls.out_dir,
@@ -58,27 +58,23 @@ class TestSentenceTransformerConverter(unittest.TestCase):
         self.assertIsInstance(normalize, Normalize)
         self.assertEqual(pooling.pooling_mode, "mean")
         self.assertEqual(self.model.max_seq_length, MAX_SEQ_LENGTH)
-
-        backbone = transformer.auto_model
-        self.assertIsInstance(backbone, BidirectionalQwen3Model)
-        for layer in backbone.layers:  # type: ignore
-            attention = layer.self_attn
-            self.assertIsInstance(attention, Qwen3Attention)
-            self.assertFalse(attention.is_causal)
-            self.assertIsNone(attention.sliding_window)
+        self.assertIsInstance(transformer.auto_model, BidirectionalQwen3Model)
 
     @torch.inference_mode()
-    def test_encodes_unit_norm_embeddings(self) -> None:
-        """Embeddings have the hidden size and unit length."""
-        embeddings = self.model.encode(
-            ["hello world", "a second sentence"], convert_to_tensor=True
-        )
+    def test_embeddings_match_source_encoder(self) -> None:
+        """Embeddings equal normalized mean-pooled source encodings."""
+        texts = ["hello world", "a much longer second sentence than the first"]
+        embeddings = self.model.encode(texts, convert_to_tensor=True)
 
-        hidden_size = self.model[0].auto_model.config.hidden_size  # type: ignore
-        self.assertEqual(embeddings.shape, (2, hidden_size))
-        torch.testing.assert_close(
-            embeddings.norm(dim=-1), torch.ones(2), atol=1e-4, rtol=0
-        )
+        encoder = BidirectionalQwen3Model.from_pretrained(
+            self.checkpoint, attn_implementation="eager", dtype=torch.float32
+        ).eval()
+        batch = load_tokenizer()(texts, padding=True, return_tensors="pt")
+        hidden = encoder(**batch).last_hidden_state
+        mask = batch["attention_mask"].unsqueeze(-1)
+        expected = F.normalize((hidden * mask).sum(1) / mask.sum(1), dim=-1)
+
+        torch.testing.assert_close(embeddings, expected, atol=1e-5, rtol=1e-4)
 
 
 if __name__ == "__main__":

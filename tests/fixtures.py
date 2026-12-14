@@ -12,7 +12,8 @@ from transformers import (
 
 TOKENIZER_ID = "Qwen/Qwen3-0.6B"
 
-# Sliding window is enabled so the bidirectional override has an effect.
+# Every layer of the source checkpoint uses a sliding window, so a
+# leftover window shows up as missing long-range attention.
 TINY_CONFIG = {
     "vocab_size": 151936,
     "hidden_size": 32,
@@ -24,9 +25,15 @@ TINY_CONFIG = {
     "max_position_embeddings": 128,
     "use_sliding_window": True,
     "sliding_window": 4,
-    "max_window_layers": 1,
+    "max_window_layers": 0,
     "tie_word_embeddings": True,
 }
+
+# Longer than ``num_hidden_layers * sliding_window`` tokens.
+LONG_TEXT = (
+    "The quick brown fox jumps over the lazy dog while the farmer watches "
+    "from the porch and the cat sleeps quietly in the warm afternoon sun."
+)
 
 
 def load_tokenizer(**kwargs: object) -> PreTrainedTokenizerBase:
