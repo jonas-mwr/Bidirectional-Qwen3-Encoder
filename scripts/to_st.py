@@ -11,9 +11,9 @@ from typing import Literal
 import torch
 
 from bidirectional_qwen3_encoder.llm2vec.sentence_transformer import (
+    PoolingStrategies,
     SentenceTransformerConverter,
 )
-from bidirectional_qwen3_encoder.utils.types import PoolingStrategies
 
 
 def run_to_st(
