@@ -136,7 +136,7 @@ class TestMNTPCollator(unittest.TestCase):
                 self.assertTrue(
                     torch.equal(batch["labels"][labelled], original[labelled])
                 )
-                self.assertTrue(input_ids[labelled].eq(tokenizer.mask_token_id).all())
+                self.assertTrue(input_ids[labelled].eq(tokenizer.mask_token_id).all())  # type: ignore
                 self.assertTrue(torch.equal(input_ids[~labelled], original[~labelled]))
 
 

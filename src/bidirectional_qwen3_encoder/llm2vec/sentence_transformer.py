@@ -33,6 +33,7 @@ Examples:
         )
 """
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
@@ -48,9 +49,15 @@ from transformers import AutoTokenizer
 from bidirectional_qwen3_encoder.model.bidirectional_qwen3 import (
     BidirectionalQwen3Model,
 )
-from bidirectional_qwen3_encoder.utils.types import (
-    PoolingStrategies,
-)
+
+
+class PoolingStrategies(StrEnum):
+    """Supported pooling strategies."""
+
+    MAX = "max"
+    MEAN = "mean"
+    MEAN_SQRT_LEN_TOKENS = "mean_sqrt_len_tokens"
+    WEIGHTED_MEAN = "weightedmean"
 
 
 class SentenceTransformerConverter:

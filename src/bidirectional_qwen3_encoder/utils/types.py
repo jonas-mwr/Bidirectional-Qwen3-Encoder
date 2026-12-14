@@ -3,14 +3,6 @@
 from enum import StrEnum
 
 
-class AttentionImplementations(StrEnum):
-    """Attention implementations."""
-
-    EAGER = "eager"
-    SDPA = "sdpa"
-    FLASH_ATTENTION_2 = "flash_attention_2"
-
-
 class PoolingStrategies(StrEnum):
     """Supported pooling strategies."""
 

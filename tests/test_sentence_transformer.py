@@ -17,7 +17,6 @@ from bidirectional_qwen3_encoder import BidirectionalQwen3Model
 from bidirectional_qwen3_encoder.llm2vec.sentence_transformer import (
     SentenceTransformerConverter,
 )
-from bidirectional_qwen3_encoder.utils.types import AttentionImplementations
 from tests.fixtures import save_tiny_qwen3
 
 MAX_SEQ_LENGTH = 32
@@ -37,7 +36,7 @@ class TestSentenceTransformerConverter(unittest.TestCase):
 
         SentenceTransformerConverter(
             model_id=str(checkpoint),
-            attention=AttentionImplementations.EAGER,
+            attention="sdpa",
             seq_length=MAX_SEQ_LENGTH,
             out_dir=cls.out_dir,
             dtype=torch.float32,

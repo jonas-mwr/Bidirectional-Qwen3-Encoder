@@ -15,10 +15,9 @@ from bidirectional_qwen3_encoder import (
     BidirectionalQwen3Model,
     BidirectionalQwen3ModelForMNTP,
 )
-from bidirectional_qwen3_encoder.utils.types import AttentionImplementations
 from tests.fixtures import load_tokenizer, save_tiny_qwen3
 
-ATTENTIONS = (AttentionImplementations.EAGER, AttentionImplementations.SDPA)
+ATTENTIONS = ("eager", "sdpa")
 TEXT = "The quick brown fox jumps over the lazy dog."
 BATCH = ["hello there", "a much longer second sentence than the first"]
 
@@ -56,7 +55,7 @@ class TestBidirectionalQwen3(unittest.TestCase):
     def load[M](
         cls,
         model_cls: type[M],
-        attention: AttentionImplementations = AttentionImplementations.EAGER,
+        attention: str = "eager",
     ) -> M:
         """Load ``model_cls`` from the tiny checkpoint in eval mode."""
         return model_cls.from_pretrained(  # type: ignore[attr-defined]
@@ -136,7 +135,7 @@ class TestBidirectionalQwen3(unittest.TestCase):
 
             reloaded = AutoModel.from_pretrained(
                 tmp,
-                attn_implementation=AttentionImplementations.EAGER,
+                attn_implementation="eager",
                 dtype=torch.float32,
             ).eval()
 
