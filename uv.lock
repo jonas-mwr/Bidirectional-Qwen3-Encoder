@@ -109,7 +109,6 @@ dependencies = [
     { name = "datasets" },
     { name = "sentence-transformers" },
     { name = "torch" },
-    { name = "torch-optimi" },
     { name = "transformers" },
 ]
 
@@ -120,6 +119,9 @@ flash-attn = [
     { name = "packaging" },
     { name = "setuptools" },
 ]
+optimi = [
+    { name = "torch-optimi" },
+]
 plot = [
     { name = "seaborn" },
 ]
@@ -129,7 +131,6 @@ dev = [
     { name = "docformatter" },
     { name = "mypy" },
     { name = "ruff" },
-    { name = "seaborn" },
     { name = "taskipy" },
 ]
 
@@ -144,17 +145,16 @@ requires-dist = [
     { name = "sentence-transformers", specifier = ">=6.3.0" },
     { name = "setuptools", marker = "extra == 'flash-attn'" },
     { name = "torch", specifier = ">=2.15.0" },
-    { name = "torch-optimi", specifier = ">=0.3.3" },
+    { name = "torch-optimi", marker = "extra == 'optimi'", specifier = ">=0.3.3" },
     { name = "transformers", specifier = ">=5.24.1" },
 ]
-provides-extras = ["plot", "flash-attn"]
+provides-extras = ["plot", "optimi", "flash-attn"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "docformatter", specifier = ">=1.7.8" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "seaborn", specifier = ">=0.13.2" },
     { name = "taskipy", specifier = ">=1.14.1" },
 ]
 
