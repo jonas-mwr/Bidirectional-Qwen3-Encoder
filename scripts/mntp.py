@@ -135,6 +135,7 @@ def run_mntp(
             logging_strategy=LOGGING_STRATEGY,
             logging_steps=int(LOGGING_STEPS_RATIO * steps),
             logging_first_step=LOGGING_FIRST_STEP,
+            save_strategy=SAVE_STRATEGY,
             eval_strategy=EVAL_STRATEGY,
             eval_steps=int(EVAL_STEPS_RATIO * steps),
             eval_on_start=EVAL_ON_START,
