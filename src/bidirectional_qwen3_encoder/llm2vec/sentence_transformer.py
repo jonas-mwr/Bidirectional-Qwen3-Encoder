@@ -42,7 +42,8 @@ from sentence_transformers.sentence_transformer.modules import (
     Pooling,
     Transformer,
 )
-from transformers import AutoTokenizer
+from tokenizers.processors import ByteLevel, Sequence, TemplateProcessing
+from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 from bidirectional_qwen3_encoder.model.bidirectional_qwen3 import (
     BidirectionalQwen3Model,
@@ -68,7 +69,8 @@ class SentenceTransformerConverter:
     The saved model loads with ``SentenceTransformer(path)`` with
     ``trust_remote_code=True``: the checkpoint ships its own copy of
     ``bidirectional_qwen3.py``. Inputs are encoded as plain text,
-    without the tokenizer's chat template.
+    without the tokenizer's chat template, and end with
+    ``<|endoftext|>`` similar to Qwen3-Embedding.
 
     Args:
         model_id: HuggingFace ID or path to a Qwen3 checkpoint
@@ -108,8 +110,43 @@ class SentenceTransformerConverter:
         backbone.save_pretrained(str(self.out_dir))
         del backbone
 
-        tokenizer = AutoTokenizer.from_pretrained(self.model_id)
+        tokenizer = self._add_eos_token(AutoTokenizer.from_pretrained(self.model_id))
         tokenizer.save_pretrained(str(self.out_dir))
+
+    @staticmethod
+    def _add_eos_token(tokenizer: PreTrainedTokenizerBase) -> PreTrainedTokenizerBase:
+        """Makes the tokenizer append ``<|endoftext|>`` to every input.
+
+        A single text becomes ``text <|endoftext|>``, a pair becomes
+        ``a <|endoftext|> b <|endoftext|>``. Truncation keeps room for
+        the EOS.
+
+        Args:
+            tokenizer: Fast tokenizer to modify in place
+
+        Returns:
+            PreTrainedTokenizerBase: The same tokenizer, for chaining
+
+        Raises:
+            ValueError: If the tokenizer has no ``<|endoftext|>`` token
+        """
+        eos = "<|endoftext|>"
+        eos_id = tokenizer.convert_tokens_to_ids(eos)
+        if eos_id is None or eos_id == tokenizer.unk_token_id:
+            raise ValueError(f"Tokenizer has no {eos!r} token to append as EOS.")
+
+        tokenizer.backend_tokenizer.post_processor = Sequence(  # type: ignore
+            [
+                ByteLevel(add_prefix_space=False, trim_offsets=False, use_regex=False),
+                TemplateProcessing(
+                    single=f"$A {eos}",
+                    pair=f"$A {eos} $B {eos}",
+                    special_tokens=[(eos, eos_id)],
+                ),
+            ]
+        )
+
+        return tokenizer
 
     def convert(self) -> None:
         """Builds SentenceTransformer and saves it to ``out_dir``."""
