@@ -119,7 +119,7 @@ class BidirectionalQwen3Config(Qwen3Config):
 class BidirectionalQwen3Model(Qwen3Model):
     """Qwen3 backbone with full-sequence bidirectional attention.
 
-    Do not use with ``use_cache=True``, ``past_key_values``, or
+    Do not use with ``use_cache=True``, ``cache``, or
     ``return_dict=False``. Use custom masks carefully.
     """
 
@@ -172,7 +172,7 @@ class BidirectionalQwen3ModelForMNTP(Qwen3ForCausalLM):
         input_ids: torch.LongTensor | None = None,
         attention_mask: torch.Tensor | None = None,
         position_ids: torch.LongTensor | None = None,
-        past_key_values: Cache | None = None,
+        cache: Cache | None = None,
         inputs_embeds: torch.FloatTensor | None = None,
         labels: torch.LongTensor | None = None,
         use_cache: bool | None = None,
@@ -195,7 +195,7 @@ class BidirectionalQwen3ModelForMNTP(Qwen3ForCausalLM):
                 (batch_size, sequence_length) or (1, sequence_length)
                 for positions shared across the batch.
                 If None, positions are generated automatically.
-            past_key_values (Cache | None, optional):
+            cache (Cache | None, optional):
                 KV cache from a previous forward pass. Unsupported.
             inputs_embeds (torch.FloatTensor | None, optional):
                 Input embeddings of shape
@@ -218,7 +218,7 @@ class BidirectionalQwen3ModelForMNTP(Qwen3ForCausalLM):
             input_ids=input_ids,
             attention_mask=attention_mask,
             position_ids=position_ids,
-            past_key_values=past_key_values,
+            cache=cache,
             inputs_embeds=inputs_embeds,
             use_cache=use_cache,
             **kwargs,
