@@ -111,6 +111,7 @@ class SentenceTransformerConverter:
         del backbone
 
         tokenizer = self._add_eos_token(AutoTokenizer.from_pretrained(self.model_id))
+        tokenizer = self._add_sep_token(tokenizer)
         tokenizer.save_pretrained(str(self.out_dir))
 
     @staticmethod
@@ -145,6 +146,12 @@ class SentenceTransformerConverter:
                 ),
             ]
         )
+
+        return tokenizer
+
+    @staticmethod
+    def _add_sep_token(tokenizer: PreTrainedTokenizerBase) -> PreTrainedTokenizerBase:
+        tokenizer.add_special_tokens({"sep_token": "<|sep|>"})
 
         return tokenizer
 
