@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "jonas-mwr", email = "werner-jonas@outlook.com" }
 ]
-requires-python = ">=3.15"
+requires-python = ">=3.13"
 dependencies = [
     "accelerate>=1.16.0",
     "datasets>=5.2.0",
